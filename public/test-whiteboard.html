@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Whiteboard WebSocket Test</title>
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/yjs@13.6.10/dist/yjs.min.js"></script>
+</head>
+<body>
+    <h1>Whiteboard WebSocket Test</h1>
+    <div>
+        <label>Room ID: <input type="text" id="roomId" value="test-room-123" /></label>
+        <button onclick="connect()">Connect</button>
+        <button onclick="disconnect()">Disconnect</button>
+    </div>
+    <div id="status" style="margin-top: 20px; padding: 10px; background: #f0f0f0;"></div>
+    <div id="log" style="margin-top: 20px; font-family: monospace; white-space: pre-wrap;"></div>
+
+    <script>
+        let socket = null;
+        let doc = null;
+
+        function log(message) {
+            const logDiv = document.getElementById('log');
+            const timestamp = new Date().toLocaleTimeString();
+            logDiv.textContent += `[${timestamp}] ${message}\n`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        function updateStatus(message, color = 'black') {
+            const statusDiv = document.getElementById('status');
+            statusDiv.textContent = message;
+            statusDiv.style.color = color;
+        }
+
+        function connect() {
+            const roomId = document.getElementById('roomId').value;
+            
+            if (socket) {
+                log('Already connected. Disconnect first.');
+                return;
+            }
+
+            log(`Connecting to room: ${roomId}...`);
+            updateStatus('Connecting...', 'orange');
+
+            doc = new Y.Doc();
+            
+            socket = io('http://localhost:3000/whiteboard', {
+                query: { roomId },
+                transports: ['websocket', 'polling']
+            });
+
+            socket.on('connect', () => {
+                log('✅ Connected successfully!');
+                updateStatus('Connected', 'green');
+            });
+
+            socket.on('sync', (data) => {
+                log(`📥 Received sync data: ${data.length} bytes`);
+                Y.applyUpdate(doc, data);
+                log(`Current Y.Doc state: ${doc.getMap('shapesMap').size} shapes`);
+            });
+
+            socket.on('update', (update) => {
+                log(`📥 Received update: ${update.length} bytes`);
+                Y.applyUpdate(doc, update);
+            });
+
+            socket.on('disconnect', () => {
+                log('❌ Disconnected');
+                updateStatus('Disconnected', 'red');
+            });
+
+            socket.on('connect_error', (error) => {
+                log(`❌ Connection error: ${error.message}`);
+                updateStatus('Connection Error', 'red');
+            });
+
+            doc.on('update', (update, origin) => {
+                if (origin !== 'remote') {
+                    log(`📤 Sending update: ${update.length} bytes`);
+                    socket.emit('update', update);
+                }
+            });
+        }
+
+        function disconnect() {
+            if (socket) {
+                socket.disconnect();
+                socket = null;
+                doc = null;
+                log('Disconnected by user');
+                updateStatus('Disconnected', 'gray');
+            }
+        }
+
+        // Test adding a shape
+        function addTestShape() {
+            if (!doc) {
+                log('Not connected!');
+                return;
+            }
+
+            const ymap = doc.getMap('shapesMap');
+            const shape = {
+                id: `shape-${Date.now()}`,
+                type: 'rectangle',
+                x: Math.random() * 500,
+                y: Math.random() * 500,
+                width: 100,
+                height: 100,
+                color: '#' + Math.floor(Math.random()*16777215).toString(16)
+            };
+            
+            ymap.set(shape.id, shape);
+            log(`Added test shape: ${shape.id}`);
+        }
+
+        // Add button for testing
+        setTimeout(() => {
+            const button = document.createElement('button');
+            button.textContent = 'Add Test Shape';
+            button.onclick = addTestShape;
+            button.style.marginLeft = '10px';
+            document.querySelector('div').appendChild(button);
+        }, 100);
+    </script>
+</body>
+</html>
